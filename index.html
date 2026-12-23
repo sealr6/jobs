@@ -239,7 +239,10 @@ async function getFile(path) {
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('read ' + r.status);
   const j = await r.json();
-  return {sha: j.sha, bytes: b64d(j.content.replace(/\s/g, ''))};
+  // The contents API may transcode binary it mistakes for UTF-16, so fetch the exact bytes by blob sha.
+  const b = await fetch(API.replace(/contents\/$/, '') + 'git/blobs/' + j.sha, {cache: 'no-store', headers: {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json'}});
+  if (!b.ok) throw new Error('read ' + b.status);
+  return {sha: j.sha, bytes: b64d((await b.json()).content.replace(/\s/g, ''))};
 }
 async function putFile(path, bytes, sha) {
   const body = {message: 'sync', content: b64e(bytes), branch: BRANCH};
