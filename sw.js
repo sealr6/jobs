@@ -1,5 +1,5 @@
 /* Job matches: offline cache. Data files are encrypted; this only stores them. */
-const VER = 'jt-v1';
+const VER = 'jt-v2';
 const HOME = self.registration.scope;
 const SHELL = ['', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'].map(p => new URL(p, HOME).href);
 const LIVE = ['meta.json', 'data.enc'].map(p => new URL(p, HOME).href);
@@ -41,4 +41,19 @@ self.addEventListener('fetch', e => {
   else if (LIVE.includes(clean)) e.respondWith(networkFirst(req, clean));
   else if (clean.startsWith(HOME + 'f/')) e.respondWith(cacheFirst(req));   // resume files are content-addressed
   else if (SHELL.includes(clean)) e.respondWith(cacheFirst(req));
+});
+
+/* ---- new-match alerts: your PC sends an empty push after each run with new matches ---- */
+self.addEventListener('push', e => {
+  e.waitUntil(self.registration.showNotification('New job matches are ready', {
+    body: 'Tap to see today\'s matches.', tag: 'new-matches', renotify: true,
+    icon: new URL('icon-192.png', HOME).href, badge: new URL('icon-192.png', HOME).href, data: {url: HOME}
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
+    const open = list.find(c => c.url.startsWith(HOME));
+    return open ? open.focus() : self.clients.openWindow(HOME);
+  }));
 });
