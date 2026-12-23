@@ -84,6 +84,32 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .msg{font-size:13px;min-height:18px;margin-top:6px}
 .msg.bad{color:var(--danger)}.msg.ok{color:var(--accent)}
+#viewer{width:min(760px,100vw);max-width:100vw;height:min(100dvh,100vh);max-height:100dvh;margin:auto;border-radius:0}
+@media (min-width:800px){#viewer{border-radius:16px;height:90vh}}
+#viewer[open]{display:flex;flex-direction:column}
+.vhead{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:14px 16px 6px}
+.vhead h2{margin:2px 0 0;font-size:18px}
+.vsub{font-size:13px;color:var(--mute)}
+.vtabs{display:flex;gap:6px;padding:0 16px 8px;border-bottom:1px solid var(--line)}
+.vtabs .tab{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:14px;cursor:pointer}
+.vtabs .tab[aria-selected=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.vbody{overflow:auto;padding:12px 16px 28px;font-size:14px;line-height:1.5;flex:1}
+.vbody h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:16px 0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.duty{list-style:none;padding:0;margin:0}
+.duty li{padding:6px 8px 6px 30px;border-radius:8px;margin:4px 0;position:relative}
+.duty li::before{position:absolute;left:9px;top:6px;font-weight:700}
+.duty li.hit{background:rgba(31,122,90,.12)}.duty li.hit::before{content:'✓';color:var(--accent)}
+.duty li.miss{background:rgba(161,82,11,.12)}.duty li.miss::before{content:'!';color:var(--warn)}
+.desc p{margin:0 0 8px;white-space:pre-wrap}
+.rp{margin:3px 0;padding:3px 8px;border-radius:6px;white-space:pre-wrap;tab-size:4}
+.rp.chg{background:#fff3b0;color:#3a2f00;border-left:4px solid #e0b400}
+.rp.del{color:var(--mute);text-decoration:line-through;border-left:4px solid var(--line);opacity:.75}
+@media (prefers-color-scheme:dark){.rp.chg{background:#4a3d00;color:#fff6cc}}
+.rp .was{display:block;margin-top:4px;font-size:12px;color:#6b5a00;text-decoration:line-through}
+@media (prefers-color-scheme:dark){.rp .was{color:#d9c77a}}
+.mk{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:0 6px;border-radius:4px;margin-right:6px;background:#e0b400;color:#3a2f00;text-decoration:none}
+.mk.d{background:var(--line);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -114,6 +140,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   </header>
   <main id="list"></main>
 </div>
+
+<dialog id="viewer">
+  <div class="vhead"><div><div id="vSub" class="vsub"></div><h2 id="vTitle"></h2></div><button class="btn" id="vClose" aria-label="Close">✕</button></div>
+  <div class="vtabs"><button class="tab" data-v="desc">Job description</button><button class="tab" data-v="res">Resume preview</button></div>
+  <div id="vBody" class="vbody"></div>
+</dialog>
 
 <dialog id="settings">
   <div class="dlg">
@@ -327,7 +359,7 @@ function render() {
   const a = getApplied();
   const jobs = allJobs();
   const counts = {todo: jobs.filter(j => !isOn(a, j.id)).length, applied: jobs.filter(j => isOn(a, j.id)).length, all: jobs.length};
-  document.querySelectorAll('.tab').forEach(t => {
+  document.querySelectorAll('.tab[data-f]').forEach(t => {
     const f = t.dataset.f;
     t.setAttribute('aria-selected', String(f === filter));
     t.textContent = ({todo:'To apply', applied:'Applied', all:'All'})[f] + ' (' + counts[f] + ')';
@@ -366,7 +398,9 @@ function card(j, appliedOn) {
     '</div>' +
     '<div class="actions">' +
       (url ? '<a class="btn primary" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + (j.source === 'linkedin' ? 'Open on LinkedIn' : 'Apply on Indeed') + '</a>' : '') +
-      (j.resumeFile ? '<button class="btn" data-res="' + esc(j.resumeFile) + '" data-name="' + esc(j.resumeName) + '">Resume PDF</button>' : '') +
+      ((j.description || (j.duties && j.duties.length)) ? '<button class="btn" data-view="desc" data-id="' + esc(j.id) + '">Description</button>' : '') +
+      (j.preview ? '<button class="btn" data-view="res" data-id="' + esc(j.id) + '">' + (j.kind === 'tailor' ? 'See tailoring' : 'Preview resume') + '</button>' : '') +
+      (j.resumeFile ? '<button class="btn" data-res="' + esc(j.resumeFile) + '" data-name="' + esc(j.resumeName) + '">PDF</button>' : '') +
       '<label class="applied"><input type="checkbox" data-app="' + esc(j.id) + '"' + (isApplied ? ' checked' : '') + '> ' + (isApplied && appliedOn ? 'Applied ' + esc(fmtDate(appliedOn)) : 'Applied') + '</label>' +
     '</div>' +
     '<details><summary>Details</summary>' +
@@ -377,6 +411,55 @@ function card(j, appliedOn) {
       sec('Resume', j.resumeName ? '<div>' + esc(j.resumeName) + '</div>' : '') +
     '</details></article>';
 }
+/* ---------- description / resume preview ---------- */
+let vJob = null;
+function openViewer(id, view) {
+  vJob = allJobs().find(j => j.id === id);
+  if (!vJob) return;
+  $('#vTitle').textContent = vJob.title || '';
+  $('#vSub').textContent = [vJob.company, vJob.score != null ? vJob.score + '% match' : ''].filter(Boolean).join(' · ');
+  showView(view);
+  $('#viewer').showModal();
+}
+function showView(view) {
+  const j = vJob, hasDesc = !!(j.description || (j.duties && j.duties.length));
+  if (view === 'desc' && !hasDesc) view = 'res';
+  if (view === 'res' && !j.preview) view = 'desc';
+  document.querySelectorAll('.vtabs .tab').forEach(t => {
+    t.setAttribute('aria-selected', String(t.dataset.v === view));
+    t.hidden = t.dataset.v === 'desc' ? !hasDesc : !j.preview;
+  });
+  $('#vBody').innerHTML = view === 'desc' ? descHtml(j) : resumeHtml(j);
+  $('#vBody').scrollTop = 0;
+}
+function descHtml(j) {
+  let h = '';
+  if (j.duties && j.duties.length) {
+    const n = j.duties.filter(d => d.hit).length;
+    h += '<h3>Key duties and requirements · your resume covers ' + n + ' of ' + j.duties.length + '</h3><ul class="duty">' +
+      j.duties.map(d => '<li class="' + (d.hit ? 'hit' : 'miss') + '">' + esc(d.t) + '</li>').join('') + '</ul>';
+  }
+  if (j.description) h += '<h3>Full description</h3><div class="desc">' + String(j.description).split(/\n+/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p) + '</p>').join('') + '</div>';
+  else if (j.source === 'linkedin') h += '<p class="note">LinkedIn-only job: open it on LinkedIn for the full description.</p>';
+  return h;
+}
+function resumeHtml(j) {
+  const p = j.preview || [];
+  const c = p.filter(x => x.s === 'chg').length, d = p.filter(x => x.s === 'del').length;
+  let h = '<div class="legend">' + (j.resumeName ? '<span class="chip">' + esc(j.resumeName.replace(/\.pdf$/i, '')) + '</span>' : '') +
+    (c || d ? '<span class="chip" style="background:#fff3b0;color:#3a2f00">' + c + ' tailored</span><span class="chip">' + d + ' removed</span>'
+            : '<span class="chip r">Used as-is, no changes</span>') + '</div>';
+  if (c || d) h += '<p class="note" style="text-align:left;margin:0 0 10px">Highlighted = reworded for this job (the original is shown crossed out under it). Struck through = removed.</p>';
+  h += p.map(x => {
+    if (x.s === 'chg') return '<div class="rp chg"><span class="mk">Tailored</span>' + esc(x.t) + (x.o ? '<span class="was">' + esc(x.o) + '</span>' : '') + '</div>';
+    if (x.s === 'del') return '<div class="rp del"><span class="mk d">Removed</span>' + esc(x.t) + '</div>';
+    return '<div class="rp">' + esc(x.t) + '</div>';
+  }).join('');
+  return h;
+}
+$('#vClose').addEventListener('click', () => $('#viewer').close());
+document.querySelector('.vtabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t && vJob) showView(t.dataset.v); });
+
 async function openResume(btn) {
   const old = btn.textContent; btn.textContent = 'Opening…'; btn.disabled = true;
   try {
@@ -448,7 +531,10 @@ $('#lockBtn').addEventListener('click', () => {
 $('#refresh').addEventListener('click', async () => { const b = $('#refresh'); b.textContent = '…'; try { await loadData(); render(); if (token) await sync(); } catch { alert('Could not refresh. Showing the last saved results.'); } b.textContent = 'Refresh'; });
 document.querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { filter = t.dataset.f; render(); window.scrollTo(0, 0); } });
 $('#list').addEventListener('change', e => { const c = e.target.closest('input[data-app]'); if (c) { setApplied(c.dataset.app, c.checked); render(); } });
-$('#list').addEventListener('click', e => { const b = e.target.closest('button[data-res]'); if (b) openResume(b); });
+$('#list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-res]'); if (b) return openResume(b);
+  const v = e.target.closest('button[data-view]'); if (v) openViewer(v.dataset.id, v.dataset.view);
+});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && keys && token) sync(); });
 
 (async () => {
