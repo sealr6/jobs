@@ -23,7 +23,7 @@ button,input{font:inherit}
 a{color:var(--accent)}
 .hidden{display:none!important}
 header{background:var(--brand);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;position:sticky;top:0;z-index:5}
-.hrow{display:flex;align-items:center;gap:12px;max-width:760px;margin:0 auto}
+.hrow{display:flex;align-items:center;gap:8px;max-width:760px;margin:0 auto}
 header h1{font-size:20px;margin:0;flex:1}
 header small{display:block;font-size:12px;opacity:.8;font-weight:400}
 .iconbtn{background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}
@@ -47,6 +47,7 @@ main{max-width:760px;margin:0 auto;padding:12px}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px;cursor:pointer;text-decoration:none;font-size:14px;display:inline-flex;align-items:center;gap:6px}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn:disabled{opacity:.6;cursor:default}
 @media (prefers-color-scheme:dark){.btn.primary{color:#062418}}
 label.applied{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:14px;cursor:pointer;user-select:none}
 label.applied input{width:20px;height:20px;accent-color:var(--accent)}
@@ -68,6 +69,19 @@ summary{cursor:pointer;color:var(--mute);font-size:14px}
 #lock label{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:14px;font-size:14px;opacity:.9}
 #err{color:#ffb4ab;min-height:22px;margin-top:10px;font-size:14px}
 .note{font-size:12px;color:var(--mute);text-align:center;margin:24px 0 8px}
+dialog{border:0;border-radius:16px;padding:0;width:min(520px,calc(100vw - 24px));background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg{padding:18px}
+.dlg h2{margin:0 0 12px;font-size:20px}
+.dlg h3{margin:18px 0 4px;font-size:16px}
+.dlg p,.dlg li{font-size:14px;color:var(--mute);margin:4px 0}
+.dlg ol{padding-left:20px;margin:6px 0}
+.dlg input[type=password],.dlg input[type=text]{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:8px}
+.status{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:2px 10px;background:var(--chip)}
+.status.ok{color:var(--accent)}.status.bad{color:var(--danger)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.msg{font-size:13px;min-height:18px;margin-top:6px}
+.msg.bad{color:var(--danger)}.msg.ok{color:var(--accent)}
 </style>
 </head>
 <body>
@@ -88,7 +102,7 @@ summary{cursor:pointer;color:var(--mute);font-size:14px}
     <div class="hrow">
       <h1>Job matches<small id="updated"></small></h1>
       <button class="iconbtn" id="refresh" title="Check for new matches">Refresh</button>
-      <button class="iconbtn" id="lockBtn" title="Lock and forget passcode on this device">Lock</button>
+      <button class="iconbtn" id="settingsBtn" title="Sync and alerts" aria-label="Settings">⚙</button>
     </div>
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" data-f="todo" aria-selected="true">To apply</button>
@@ -99,31 +113,65 @@ summary{cursor:pointer;color:var(--mute);font-size:14px}
   <main id="list"></main>
 </div>
 
+<dialog id="settings">
+  <div class="dlg">
+    <h2>Settings</h2>
+
+    <h3>Sync <span id="syncStatus" class="status">Off</span></h3>
+    <p>Keeps "Applied" marks the same on all your devices. Saved encrypted with your passcode.</p>
+    <div id="syncSetup">
+      <p>One-time setup (on any one device):</p>
+      <ol>
+        <li>On github.com: Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+        <li>Repository access: <b>Only select repositories</b> → <b>jobs</b>.</li>
+        <li>Permissions → Repository → <b>Contents: Read and write</b>. Pick the longest expiry.</li>
+        <li>Generate, copy it, paste it here.</li>
+      </ol>
+      <input id="tokenIn" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+      <div class="row"><button class="btn primary" id="connectBtn">Connect sync</button></div>
+    </div>
+    <div class="row hidden" id="syncOn"><button class="btn" id="syncNowBtn">Sync now</button></div>
+    <div class="msg" id="syncMsg"></div>
+
+    <h3>New-match alerts <span id="pushStatus" class="status">Off</span></h3>
+    <p>A notification when the daily run finds new matches. It never shows job details on your lock screen.</p>
+    <p id="pushHint" class="hidden"></p>
+    <div class="row"><button class="btn primary" id="pushOnBtn">Turn on alerts</button><button class="btn hidden" id="pushOffBtn">Turn off on this device</button></div>
+    <div class="msg" id="pushMsg"></div>
+
+    <h3>This device</h3>
+    <div class="row"><button class="btn" id="lockBtn">Lock and forget passcode</button><button class="btn" id="closeBtn">Close</button></div>
+  </div>
+</dialog>
+
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const KEY_STORE = 'jt-key', APPLIED_STORE = 'jt-applied';
-let keys = null, data = null, filter = 'todo';
+const REPO = 'sealr6/jobs', BRANCH = 'state';
+const API = 'https://api.github.com/repos/' + REPO + '/contents/';
+const RAW = 'https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/';
+const KEY_STORE = 'jt-key', APPLIED_STORE = 'jt-applied', TOKEN_STORE = 'jt-token', DEVICE_STORE = 'jt-device';
+let keys = null, meta = null, data = null, filter = 'todo', token = null, syncState = 'off', syncTimer = null;
 
 const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const b64e = u => btoa(String.fromCharCode(...u));
+const b64e = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const b64url = s => b64d(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? String(u) : '';
 const fmtDate = d => { const t = new Date(d + 'T12:00:00'); return isNaN(t) ? d : t.toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric'}); };
+const enc8 = s => new TextEncoder().encode(s), dec8 = b => new TextDecoder().decode(b);
+const deviceId = () => { let d = localStorage.getItem(DEVICE_STORE); if (!d) { d = b64e(crypto.getRandomValues(new Uint8Array(9))).replace(/[+/=]/g, 'x'); localStorage.setItem(DEVICE_STORE, d); } return d; };
 
-async function getMeta() {
-  const r = await fetch('meta.json', {cache: 'no-store'});
-  if (!r.ok) throw new Error('meta');
-  return r.json();
-}
-async function deriveRaw(pass, meta) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
-  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2', salt:b64d(meta.salt), iterations:meta.iter, hash:'SHA-256'}, base, 512));
+/* ---------- crypto (same format as publish.ps1) ---------- */
+async function getMeta() { const r = await fetch('meta.json', {cache: 'no-store'}); if (!r.ok) throw new Error('meta'); return r.json(); }
+async function deriveRaw(pass, m) {
+  const base = await crypto.subtle.importKey('raw', enc8(pass), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2', salt:b64d(m.salt), iterations:m.iter, hash:'SHA-256'}, base, 512));
 }
 async function importKeys(raw) {
   return {
-    enc: await crypto.subtle.importKey('raw', raw.slice(0, 32), {name:'AES-CBC'}, false, ['decrypt']),
-    mac: await crypto.subtle.importKey('raw', raw.slice(32, 64), {name:'HMAC', hash:'SHA-256'}, false, ['verify'])
+    enc: await crypto.subtle.importKey('raw', raw.slice(0, 32), {name:'AES-CBC'}, false, ['encrypt', 'decrypt']),
+    mac: await crypto.subtle.importKey('raw', raw.slice(32, 64), {name:'HMAC', hash:'SHA-256'}, false, ['sign', 'verify'])
   };
 }
 async function decrypt(buf) {
@@ -133,57 +181,178 @@ async function decrypt(buf) {
   if (!await crypto.subtle.verify('HMAC', keys.mac, tag, body)) throw new Error('auth');
   return crypto.subtle.decrypt({name:'AES-CBC', iv: body.slice(0, 16)}, keys.enc, body.slice(16));
 }
+async function encrypt(bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(16));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC', iv}, keys.enc, bytes));
+  const body = new Uint8Array(16 + ct.length); body.set(iv); body.set(ct, 16);
+  const tag = new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, body));
+  const out = new Uint8Array(body.length + 32); out.set(body); out.set(tag, body.length);
+  return out;
+}
 async function loadData() {
   const r = await fetch('data.enc', {cache: 'no-store'});
   if (!r.ok) throw new Error('data');
-  data = JSON.parse(new TextDecoder().decode(await decrypt(await r.arrayBuffer())));
+  data = JSON.parse(dec8(await decrypt(await r.arrayBuffer())));
 }
 
-const applied = () => { try { return JSON.parse(localStorage.getItem(APPLIED_STORE)) || {}; } catch { return {}; } };
+/* ---------- GitHub storage on the "state" branch ---------- */
+class Conflict extends Error {}
+async function gh(path, opts = {}) {
+  return fetch(API + path, {cache: 'no-store', ...opts, headers: {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', ...(opts.headers || {})}});
+}
+async function getFile(path) {
+  const r = await gh(path + '?ref=' + BRANCH + '&_=' + Date.now());
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('read ' + r.status);
+  const j = await r.json();
+  return {sha: j.sha, bytes: b64d(j.content.replace(/\s/g, ''))};
+}
+async function putFile(path, bytes, sha) {
+  const body = {message: 'sync', content: b64e(bytes), branch: BRANCH};
+  if (sha) body.sha = sha;
+  const r = await gh(path, {method: 'PUT', body: JSON.stringify(body)});
+  if (r.status === 409 || r.status === 422) throw new Conflict('conflict');
+  if (!r.ok) throw new Error('write ' + r.status);
+}
+async function deleteFile(path) {
+  const f = await getFile(path); if (!f) return;
+  await gh(path, {method: 'DELETE', body: JSON.stringify({message: 'sync', sha: f.sha, branch: BRANCH})});
+}
+async function loadToken() {
+  token = localStorage.getItem(TOKEN_STORE);
+  if (token) return;
+  try {
+    const r = await fetch(RAW + 'token.enc?_=' + Date.now(), {cache: 'no-store'});
+    if (r.ok) { token = dec8(await decrypt(await r.arrayBuffer())); if (localStorage.getItem(KEY_STORE)) localStorage.setItem(TOKEN_STORE, token); }
+  } catch (e) { token = null; }
+}
+
+/* ---------- applied marks: {id: {on, at}} with newest-wins merge ---------- */
+function getApplied() {
+  let a; try { a = JSON.parse(localStorage.getItem(APPLIED_STORE)) || {}; } catch { a = {}; }
+  for (const k in a) if (typeof a[k] === 'string') a[k] = {on: true, at: Date.parse(a[k]) || 0, d: a[k]};   // old format
+  return a;
+}
+const isOn = (a, id) => a[id] && a[id].on;
 function setApplied(id, on) {
-  const a = applied();
-  if (on) a[id] = new Date().toISOString().slice(0, 10); else delete a[id];
+  const a = getApplied();
+  a[id] = {on, at: Date.now(), d: new Date().toISOString().slice(0, 10)};
   localStorage.setItem(APPLIED_STORE, JSON.stringify(a));
+  clearTimeout(syncTimer); syncTimer = setTimeout(sync, 800);
+}
+const merge = (x, y) => { const m = {...x}; for (const k in y) if (!m[k] || (y[k].at || 0) > (m[k].at || 0)) m[k] = y[k]; return m; };
+const canon = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].on, o[k].at]));
+async function sync() {
+  if (!token) { setSync('off'); return; }
+  setSync('busy');
+  try {
+    for (let i = 0; i < 4; i++) {
+      const f = await getFile('state.enc');
+      const remote = f ? (JSON.parse(dec8(await decrypt(f.bytes))).applied || {}) : {};
+      const merged = merge(remote, getApplied());
+      localStorage.setItem(APPLIED_STORE, JSON.stringify(merged));
+      if (canon(merged) === canon(remote)) { setSync('ok'); render(); return; }
+      try { await putFile('state.enc', await encrypt(enc8(JSON.stringify({applied: merged}))), f && f.sha); setSync('ok'); render(); return; }
+      catch (e) { if (!(e instanceof Conflict)) throw e; }
+    }
+    throw new Error('busy');
+  } catch (e) { setSync('error', e.message); }
+}
+function setSync(s, why) {
+  syncState = s;
+  const st = $('#syncStatus');
+  st.textContent = ({off:'Off', busy:'Syncing…', ok:'On', error:'Error'})[s];
+  st.className = 'status' + (s === 'ok' ? ' ok' : s === 'error' ? ' bad' : '');
+  $('#syncSetup').classList.toggle('hidden', !!token);
+  $('#syncOn').classList.toggle('hidden', !token);
+  if (s === 'error') msg('#syncMsg', /401|403/.test(why || '') ? 'GitHub refused the token (expired or wrong permissions). Paste a new one.' : 'Could not sync. Will retry next time.', true);
+  updateHeader();
+}
+function msg(sel, text, bad) { const m = $(sel); m.textContent = text || ''; m.className = 'msg' + (text ? (bad ? ' bad' : ' ok') : ''); }
+
+/* ---------- alerts (Web Push, sent by your PC after each run) ---------- */
+function pushSupport() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    return /iphone|ipad/i.test(navigator.userAgent) && !standalone ? 'On iPhone, first add this app to your Home Screen (Share → Add to Home Screen), then open it from there.' : 'This browser does not support notifications.';
+  }
+  return '';
+}
+async function pushRefresh() {
+  const hint = pushSupport();
+  $('#pushHint').textContent = hint; $('#pushHint').classList.toggle('hidden', !hint);
+  let sub = null;
+  if (!hint) { try { sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch {} }
+  const st = $('#pushStatus');
+  st.textContent = sub ? 'On' : 'Off'; st.className = 'status' + (sub ? ' ok' : '');
+  $('#pushOnBtn').classList.toggle('hidden', !!sub || !!hint);
+  $('#pushOffBtn').classList.toggle('hidden', !sub);
+}
+async function pushOn() {
+  msg('#pushMsg', '');
+  if (!token) { msg('#pushMsg', 'Connect sync first: alerts need it to tell your PC where to send them.', true); return; }
+  try {
+    if (!meta) meta = await getMeta();
+    if (!meta.vapid) throw new Error('no key');
+    if (await Notification.requestPermission() !== 'granted') { msg('#pushMsg', 'Notifications are blocked. Allow them in your browser settings for this site.', true); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64url(meta.vapid)});
+    await putFile('subs/' + deviceId() + '.enc', await encrypt(enc8(JSON.stringify(sub.toJSON()))), (await getFile('subs/' + deviceId() + '.enc'))?.sha);
+    msg('#pushMsg', 'Alerts are on for this device.');
+  } catch (e) { msg('#pushMsg', 'Could not turn on alerts (' + e.message + ').', true); }
+  pushRefresh();
+}
+async function pushOff() {
+  try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) await sub.unsubscribe(); if (token) await deleteFile('subs/' + deviceId() + '.enc'); msg('#pushMsg', 'Alerts are off for this device.'); }
+  catch (e) { msg('#pushMsg', 'Could not turn off alerts (' + e.message + ').', true); }
+  pushRefresh();
 }
 
+/* ---------- list ---------- */
 function allJobs() {
   const seen = new Map();
   for (const run of data.runs || []) for (const j of run.jobs || []) if (!seen.has(j.id)) seen.set(j.id, {...j, runDate: run.date});
   return [...seen.values()];
 }
-
+function updateHeader() {
+  if (!data) return;
+  const when = data.updated ? 'Updated ' + new Date(data.updated).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : '';
+  const s = token ? ({busy:' · syncing…', ok:' · synced', error:' · sync error'})[syncState] || '' : '';
+  $('#updated').textContent = when + s;
+}
 function render() {
-  const a = applied();
+  if (!data) return;
+  const a = getApplied();
   const jobs = allJobs();
-  const counts = {todo: jobs.filter(j => !a[j.id]).length, applied: jobs.filter(j => a[j.id]).length, all: jobs.length};
+  const counts = {todo: jobs.filter(j => !isOn(a, j.id)).length, applied: jobs.filter(j => isOn(a, j.id)).length, all: jobs.length};
   document.querySelectorAll('.tab').forEach(t => {
     const f = t.dataset.f;
     t.setAttribute('aria-selected', String(f === filter));
     t.textContent = ({todo:'To apply', applied:'Applied', all:'All'})[f] + ' (' + counts[f] + ')';
   });
-  $('#updated').textContent = data.updated ? 'Updated ' + new Date(data.updated).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : '';
-  const shown = jobs.filter(j => filter === 'all' || (filter === 'applied') === !!a[j.id]);
+  updateHeader();
+  const shown = jobs.filter(j => filter === 'all' || (filter === 'applied') === !!isOn(a, j.id));
   const byDay = new Map();
   for (const j of shown) { if (!byDay.has(j.runDate)) byDay.set(j.runDate, []); byDay.get(j.runDate).push(j); }
   let html = '';
   if (!shown.length) html = '<div class="empty">' + (filter === 'applied' ? 'Nothing marked as applied yet.' : filter === 'todo' ? 'All caught up. New matches arrive after the daily run.' : 'No matches yet.') + '</div>';
   for (const [day, list] of [...byDay].sort((x, y) => y[0].localeCompare(x[0]))) {
     html += '<div class="day">' + esc(fmtDate(day)) + '</div>';
-    for (const j of list.sort((x, y) => y.score - x.score)) html += card(j, a[j.id]);
+    for (const j of list.sort((x, y) => y.score - x.score)) html += card(j, isOn(a, j.id) ? (a[j.id].d || '') : null);
   }
   if (filter !== 'applied') for (const run of data.runs || []) if ((run.skipped || []).length) {
     html += '<details class="skipped"><summary>Skipped on ' + esc(fmtDate(run.date)) + ' (' + run.skipped.length + ')</summary><ul>' +
       run.skipped.map(s => '<li><b>' + esc(s.title) + '</b>, ' + esc(s.company) + ': ' + esc(s.reason) + '</li>').join('') + '</ul></details>';
   }
-  html += '<p class="note">"Applied" marks are saved on this device only.</p>';
+  html += '<p class="note">' + (token ? '"Applied" marks sync across your devices.' : '"Applied" marks are saved on this device only. Turn on sync in ⚙ to share them.') + '</p>';
   $('#list').innerHTML = html;
 }
-
 function card(j, appliedOn) {
   const url = safeUrl(j.url);
   const list = arr => (arr && arr.length) ? '<ul>' + arr.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
   const sec = (label, body) => body ? '<div class="sec"><b>' + label + '</b>' + body + '</div>' : '';
-  return '<article class="job' + (appliedOn ? ' done' : '') + '">' +
+  const isApplied = appliedOn !== null;
+  return '<article class="job' + (isApplied ? ' done' : '') + '">' +
     '<div class="top"><div class="score' + (j.score < 75 ? ' mid' : '') + '">' + esc(j.score) + '%</div>' +
     '<div class="ttl"><h2>' + esc(j.title) + '</h2><div class="meta">' + esc(j.company) + ' · ' + esc(j.location) + '</div></div></div>' +
     '<div class="chips">' +
@@ -195,7 +364,7 @@ function card(j, appliedOn) {
     '<div class="actions">' +
       (url ? '<a class="btn primary" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Apply on Indeed</a>' : '') +
       (j.resumeFile ? '<button class="btn" data-res="' + esc(j.resumeFile) + '" data-name="' + esc(j.resumeName) + '">Resume PDF</button>' : '') +
-      '<label class="applied"><input type="checkbox" data-app="' + esc(j.id) + '"' + (appliedOn ? ' checked' : '') + '> ' + (appliedOn ? 'Applied ' + esc(fmtDate(appliedOn)) : 'Applied') + '</label>' +
+      '<label class="applied"><input type="checkbox" data-app="' + esc(j.id) + '"' + (isApplied ? ' checked' : '') + '> ' + (isApplied && appliedOn ? 'Applied ' + esc(fmtDate(appliedOn)) : 'Applied') + '</label>' +
     '</div>' +
     '<details><summary>Details</summary>' +
       sec('Why it matches', j.summary ? '<div>' + esc(j.summary) + '</div>' : '') +
@@ -205,7 +374,6 @@ function card(j, appliedOn) {
       sec('Resume', j.resumeName ? '<div>' + esc(j.resumeName) + '</div>' : '') +
     '</details></article>';
 }
-
 async function openResume(btn) {
   const old = btn.textContent; btn.textContent = 'Opening…'; btn.disabled = true;
   try {
@@ -221,20 +389,23 @@ async function openResume(btn) {
   btn.textContent = old; btn.disabled = false;
 }
 
+/* ---------- unlock / wiring ---------- */
 async function unlockWith(raw, remember) {
   keys = await importKeys(raw);
   await loadData();
   if (remember) localStorage.setItem(KEY_STORE, b64e(raw));
   $('#lock').classList.add('hidden'); $('#app').classList.remove('hidden');
   render();
+  await loadToken();
+  setSync(token ? 'busy' : 'off');
+  if (token) sync();
 }
-
 $('#lockForm').addEventListener('submit', async e => {
   e.preventDefault();
   $('#err').textContent = ''; $('#unlockBtn').textContent = 'Unlocking…'; $('#unlockBtn').disabled = true;
   try {
-    const raw = await deriveRaw($('#pass').value.trim(), await getMeta());
-    await unlockWith(raw, $('#remember').checked);
+    meta = await getMeta();
+    await unlockWith(await deriveRaw($('#pass').value.trim(), meta), $('#remember').checked);
     $('#pass').value = '';
   } catch (err) {
     keys = null;
@@ -242,16 +413,45 @@ $('#lockForm').addEventListener('submit', async e => {
   }
   $('#unlockBtn').textContent = 'Unlock'; $('#unlockBtn').disabled = false;
 });
-$('#lockBtn').addEventListener('click', () => { localStorage.removeItem(KEY_STORE); keys = null; data = null; $('#list').innerHTML = ''; $('#app').classList.add('hidden'); $('#lock').classList.remove('hidden'); });
-$('#refresh').addEventListener('click', async () => { const b = $('#refresh'); b.textContent = '…'; try { await loadData(); render(); } catch { alert('Could not refresh. Showing the last saved results.'); } b.textContent = 'Refresh'; });
+$('#connectBtn').addEventListener('click', async () => {
+  const t = $('#tokenIn').value.trim();
+  if (!t) return;
+  const b = $('#connectBtn'); b.disabled = true; msg('#syncMsg', 'Checking the token…');
+  const prev = token; token = t;
+  try {
+    const existing = await getFile('token.enc');           // read works on a public repo; tests auth too
+    await putFile('token.enc', await encrypt(enc8(t)), existing && existing.sha);   // proves write access
+    localStorage.setItem(TOKEN_STORE, t);
+    $('#tokenIn').value = '';
+    msg('#syncMsg', 'Sync is on. Your other devices pick it up automatically after unlocking.');
+    await sync();
+  } catch (e) {
+    token = prev;
+    msg('#syncMsg', /401|403|404/.test(e.message) ? 'That token cannot write to the jobs repo. Check step 2 and 3.' : 'Could not connect (' + e.message + ').', true);
+    setSync(token ? syncState : 'off');
+  }
+  b.disabled = false;
+});
+$('#syncNowBtn').addEventListener('click', () => sync());
+$('#pushOnBtn').addEventListener('click', pushOn);
+$('#pushOffBtn').addEventListener('click', pushOff);
+$('#settingsBtn').addEventListener('click', () => { msg('#syncMsg', ''); msg('#pushMsg', ''); setSync(syncState); pushRefresh(); $('#settings').showModal(); });
+$('#closeBtn').addEventListener('click', () => $('#settings').close());
+$('#lockBtn').addEventListener('click', () => {
+  [KEY_STORE, TOKEN_STORE].forEach(k => localStorage.removeItem(k));
+  keys = null; data = null; token = null; $('#settings').close();
+  $('#list').innerHTML = ''; $('#app').classList.add('hidden'); $('#lock').classList.remove('hidden');
+});
+$('#refresh').addEventListener('click', async () => { const b = $('#refresh'); b.textContent = '…'; try { await loadData(); render(); if (token) await sync(); } catch { alert('Could not refresh. Showing the last saved results.'); } b.textContent = 'Refresh'; });
 document.querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { filter = t.dataset.f; render(); window.scrollTo(0, 0); } });
 $('#list').addEventListener('change', e => { const c = e.target.closest('input[data-app]'); if (c) { setApplied(c.dataset.app, c.checked); render(); } });
 $('#list').addEventListener('click', e => { const b = e.target.closest('button[data-res]'); if (b) openResume(b); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && keys && token) sync(); });
 
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   const saved = localStorage.getItem(KEY_STORE);
-  if (saved) { try { await unlockWith(b64d(saved), true); } catch (e) { if (e.message === 'auth') localStorage.removeItem(KEY_STORE); else $('#err').textContent = 'Offline and nothing saved yet.'; } }
+  if (saved) { try { meta = await getMeta().catch(() => null); await unlockWith(b64d(saved), true); } catch (e) { if (e.message === 'auth') localStorage.removeItem(KEY_STORE); else $('#err').textContent = 'Offline and nothing saved yet.'; } }
 })();
 </script>
 </body>
