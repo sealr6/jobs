@@ -30,6 +30,11 @@ header small{display:block;font-size:12px;opacity:.8;font-weight:400}
 .tabs{display:flex;gap:6px;max-width:760px;margin:12px auto 0}
 .tab{flex:1;background:rgba(255,255,255,.1);border:0;color:#fff;padding:8px 4px;border-radius:999px;cursor:pointer;font-size:13.5px;white-space:nowrap}
 .tab[aria-selected=true]{background:#fff;color:var(--brand);font-weight:600}
+/* Source tabs: Indeed = amber, LinkedIn = LinkedIn blue */
+.tab[data-f=todo]{box-shadow:inset 0 0 0 2px #f5a524;color:#ffd27a}
+.tab[data-f=todo][aria-selected=true]{background:#f5a524;color:#2b1a00;box-shadow:none}
+.tab[data-f=li]{box-shadow:inset 0 0 0 2px #3d8bf0;color:#a9cdff}
+.tab[data-f=li][aria-selected=true]{background:#0a66c2;color:#fff;box-shadow:none}
 main{max-width:760px;margin:0 auto;padding:12px}
 .day{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 4px 8px;font-weight:600}
 .job{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
