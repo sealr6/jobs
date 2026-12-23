@@ -450,10 +450,13 @@ function resumeHtml(j) {
     (c || d ? '<span class="chip" style="background:#fff3b0;color:#3a2f00">' + c + ' tailored</span><span class="chip">' + d + ' removed</span>'
             : '<span class="chip r">Used as-is, no changes</span>') + '</div>';
   if (c || d) h += '<p class="note" style="text-align:left;margin:0 0 10px">Highlighted = reworded for this job (the original is shown crossed out under it). Struck through = removed.</p>';
+  const rt = t => { t = String(t || ''); const i = t.indexOf('\t');
+    if (i > 0) return '<b>' + esc(t.slice(0, i)) + '</b>  ' + esc(t.slice(i + 1).replace(/\t+/g, '  '));
+    return /^[A-Z0-9 &,\-()/]{4,}$/.test(t) ? '<b>' + esc(t) + '</b>' : esc(t); };
   h += p.map(x => {
-    if (x.s === 'chg') return '<div class="rp chg"><span class="mk">Tailored</span>' + esc(x.t) + (x.o ? '<span class="was">' + esc(x.o) + '</span>' : '') + '</div>';
-    if (x.s === 'del') return '<div class="rp del"><span class="mk d">Removed</span>' + esc(x.t) + '</div>';
-    return '<div class="rp">' + esc(x.t) + '</div>';
+    if (x.s === 'chg') return '<div class="rp chg"><span class="mk">Tailored</span>' + rt(x.t) + (x.o ? '<span class="was">' + esc(String(x.o).replace(/\t+/g, '  ')) + '</span>' : '') + '</div>';
+    if (x.s === 'del') return '<div class="rp del"><span class="mk d">Removed</span>' + esc(String(x.t).replace(/\t+/g, '  ')) + '</div>';
+    return '<div class="rp">' + rt(x.t) + '</div>';
   }).join('');
   return h;
 }
