@@ -381,9 +381,15 @@ function render() {
     html += '<div class="day">' + esc(fmtDate(day)) + '</div>';
     for (const j of list.sort((x, y) => y.score - x.score)) html += card(j, isOn(a, j.id) ? (a[j.id].d || '') : null);
   }
-  if (filter !== 'applied') for (const run of data.runs || []) if ((run.skipped || []).length) {
-    html += '<details class="skipped"><summary>Skipped on ' + esc(fmtDate(run.date)) + ' (' + run.skipped.length + ')</summary><ul>' +
-      run.skipped.map(s => '<li><b>' + esc(s.title) + '</b>, ' + esc(s.company) + ': ' + esc(s.reason) + '</li>').join('') + '</ul></details>';
+  // Skipped jobs go under their own source's tab (LinkedIn-only -> LinkedIn, everything else -> Indeed).
+  if (filter !== 'applied') for (const run of data.runs || []) {
+    const sk = (run.skipped || []).filter(s => filter === 'all' || (filter === 'li') === (s.source === 'linkedin'));
+    if (!sk.length) continue;
+    html += '<details class="skipped"><summary>Skipped on ' + esc(fmtDate(run.date)) + ' (' + sk.length + ')</summary><ul>' +
+      sk.map(s => { const u = safeUrl(s.url);
+        return '<li><b>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title) + '</a>' : esc(s.title)) + '</b>, ' + esc(s.company) +
+          (s.score != null && s.score !== '' ? ' (' + esc(s.score) + '%)' : '') + ': ' + esc(s.reason) +
+          (filter === 'all' && s.source === 'linkedin' ? ' <span class="chip li">LinkedIn</span>' : '') + '</li>'; }).join('') + '</ul></details>';
   }
   html += '<p class="note">' + (token ? '"Applied" marks sync across your devices.' : '"Applied" marks are saved on this device only. Turn on sync in ⚙ to share them.') + '</p>';
   $('#list').innerHTML = html;
