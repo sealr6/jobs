@@ -2,7 +2,7 @@
 const VER = 'jt-v10';
 const HOME = self.registration.scope;
 const SHELL = ['', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'].map(p => new URL(p, HOME).href);
-const LIVE = ['meta.json', 'data.enc'].map(p => new URL(p, HOME).href);
+const LIVE = ['meta.json', 'data.enc', 'mech.enc'].map(p => new URL(p, HOME).href);
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VER).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
