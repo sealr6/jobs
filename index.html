@@ -306,7 +306,7 @@ function setSync(s, why) {
   const st = $('#syncStatus');
   st.textContent = ({off:'Off', busy:'Syncing…', ok:'On', error:'Error'})[s];
   st.className = 'status' + (s === 'ok' ? ' ok' : s === 'error' ? ' bad' : '');
-  $('#syncSetup').classList.toggle('hidden', !!token);
+  $('#syncSetup').classList.toggle('hidden', !!token && s !== 'error');   // keep the paste box visible when the token is refused
   $('#syncOn').classList.toggle('hidden', !token);
   if (s === 'error') msg('#syncMsg', /401|403/.test(why || '') ? 'GitHub refused the token (expired or wrong permissions). Paste a new one.' : 'Could not sync. Will retry next time.', true);
   updateHeader();
