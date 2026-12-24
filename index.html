@@ -229,10 +229,57 @@ async function encrypt(bytes) {
   const out = new Uint8Array(body.length + 32); out.set(body); out.set(tag, body.length);
   return out;
 }
+async function readFeed(name) {
+  const r = await fetch(name, {cache: 'no-store'});
+  if (!r.ok) { const e = new Error(name); e.status = r.status; throw e; }
+  return JSON.parse(dec8(await decrypt(await r.arrayBuffer())));
+}
+function newerUpdated(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const ta = Date.parse(a), tb = Date.parse(b);
+  if (isNaN(ta)) return isNaN(tb) ? a : b;
+  if (isNaN(tb)) return a;
+  return tb > ta ? b : a;
+}
+function mergeFeeds(primary, extra) {
+  if (!extra) return primary;
+  const runs = (primary.runs || []).map(run => ({
+    date: run.date,
+    jobs: [...(run.jobs || [])],
+    skipped: [...(run.skipped || [])]
+  }));
+  const byDate = new Map();
+  runs.forEach((run, i) => { if (!byDate.has(run.date)) byDate.set(run.date, i); });
+  const seen = new Set();
+  for (const run of runs) for (const j of run.jobs) if (j && j.id != null && j.id !== '') seen.add(j.id);
+  for (const run of extra.runs || []) {
+    const jobs = [];
+    for (const j of run.jobs || []) {
+      if (j && j.id != null && j.id !== '') {
+        if (seen.has(j.id)) continue;
+        seen.add(j.id);
+      }
+      jobs.push(j);
+    }
+    if (byDate.has(run.date)) {
+      const dest = runs[byDate.get(run.date)];
+      dest.jobs.push(...jobs);
+      dest.skipped.push(...(run.skipped || []));
+    } else {
+      byDate.set(run.date, runs.length);
+      runs.push({date: run.date, jobs, skipped: [...(run.skipped || [])]});
+    }
+  }
+  return {...primary, updated: newerUpdated(primary.updated, extra.updated), runs};
+}
 async function loadData() {
-  const r = await fetch('data.enc', {cache: 'no-store'});
-  if (!r.ok) throw new Error('data');
-  data = JSON.parse(dec8(await decrypt(await r.arrayBuffer())));
+  // Fetch both feeds together so Refresh also picks up LinkedIn jobs published to mech.enc.
+  const extraP = readFeed('mech.enc').catch(() => null);
+  let primary;
+  try { primary = await readFeed('data.enc'); }
+  catch (e) { throw e.message === 'auth' ? e : new Error('data'); }
+  data = mergeFeeds(primary, await extraP);
 }
 
 /* ---------- GitHub storage on the "state" branch ---------- */
