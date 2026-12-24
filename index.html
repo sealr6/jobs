@@ -261,13 +261,17 @@ async function deleteFile(path) {
   const f = await getFile(path); if (!f) return;
   await gh(path, {method: 'DELETE', body: JSON.stringify({message: 'sync', sha: f.sha, branch: BRANCH})});
 }
+async function fetchSharedToken() {
+  try {
+    const r = await fetch(RAW + 'token.enc?_=' + Date.now(), {cache: 'no-store'});
+    return r.ok ? dec8(await decrypt(await r.arrayBuffer())) : null;
+  } catch (e) { return null; }
+}
 async function loadToken() {
   token = localStorage.getItem(TOKEN_STORE);
   if (token) return;
-  try {
-    const r = await fetch(RAW + 'token.enc?_=' + Date.now(), {cache: 'no-store'});
-    if (r.ok) { token = dec8(await decrypt(await r.arrayBuffer())); if (localStorage.getItem(KEY_STORE)) localStorage.setItem(TOKEN_STORE, token); }
-  } catch (e) { token = null; }
+  token = await fetchSharedToken();
+  if (token && localStorage.getItem(KEY_STORE)) localStorage.setItem(TOKEN_STORE, token);
 }
 
 /* ---------- applied marks: {id: {on, at}} with newest-wins merge ---------- */
@@ -285,7 +289,7 @@ function setApplied(id, on) {
 }
 const merge = (x, y) => { const m = {...x}; for (const k in y) if (!m[k] || (y[k].at || 0) > (m[k].at || 0)) m[k] = y[k]; return m; };
 const canon = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].on, o[k].at]));
-async function sync() {
+async function sync(retried) {
   if (!token) { setSync('off'); return; }
   setSync('busy');
   try {
@@ -299,7 +303,14 @@ async function sync() {
       catch (e) { if (!(e instanceof Conflict)) throw e; }
     }
     throw new Error('busy');
-  } catch (e) { setSync('error', e.message); }
+  } catch (e) {
+    // Token refused: another device may have saved a newer one. Pick it up and try once more.
+    if (!retried && /401|403/.test(e.message)) {
+      const t = await fetchSharedToken();
+      if (t && t !== token) { token = t; localStorage.setItem(TOKEN_STORE, t); return sync(true); }
+    }
+    setSync('error', e.message);
+  }
 }
 function setSync(s, why) {
   syncState = s;
