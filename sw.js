@@ -1,5 +1,5 @@
 /* Job matches: offline cache. Data files are encrypted; this only stores them. */
-const VER = 'jt-v11';
+const VER = 'jt-v12';
 const HOME = self.registration.scope;
 const SHELL = ['', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'].map(p => new URL(p, HOME).href);
 const LIVE = ['meta.json', 'data.enc', 'mech.enc'].map(p => new URL(p, HOME).href);
