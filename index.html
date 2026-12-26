@@ -257,10 +257,15 @@ function mergeFeeds(primary, extra) {
   const byDate = new Map();
   runs.forEach((run, i) => { if (!byDate.has(run.date)) byDate.set(run.date, i); });
   const seen = new Set();
-  for (const run of runs) for (const j of run.jobs) if (j && j.id != null && j.id !== '') seen.add(j.id);
+  // Reposts get a new id: also treat "same company + title + city" as the same job.
+  const sameKey = j => [String(j.company || '').toLowerCase().replace(/\b(in canada|canada|inc|ltd|limited|corp|corporation)\b/g, ''),
+                        j.title, String(j.location || '').split(',')[0]].map(s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')).join('|');
+  const seenKey = new Set();
+  for (const run of runs) for (const j of run.jobs) if (j) { if (j.id != null && j.id !== '') seen.add(j.id); seenKey.add(sameKey(j)); }
   for (const run of extra.runs || []) {
     const jobs = [];
     for (const j of run.jobs || []) {
+      if (j && seenKey.has(sameKey(j))) continue;
       if (j && j.id != null && j.id !== '') {
         if (seen.has(j.id)) continue;
         seen.add(j.id);
