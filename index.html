@@ -36,6 +36,9 @@ header small{display:block;font-size:12px;opacity:.8;font-weight:400}
 .tab[data-f=li]{box-shadow:inset 0 0 0 2px #3d8bf0;color:#a9cdff}
 .tab[data-f=li][aria-selected=true]{background:#0a66c2;color:#fff;box-shadow:none}
 main{max-width:760px;margin:0 auto;padding:12px}
+.search{max-width:760px;margin:10px auto 0}
+.search input{width:100%;box-sizing:border-box;padding:10px 14px;border-radius:12px;border:0;font-size:15px;background:rgba(255,255,255,.95);color:#10202f}
+.qinfo{font-size:13px;color:var(--mute);margin:6px 4px 0}
 .day{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 4px 8px;font-weight:600}
 .job{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
 .job.done{opacity:.72}
@@ -148,6 +151,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <button class="tab" role="tab" data-f="applied" aria-selected="false">Applied</button>
       <button class="tab" role="tab" data-f="all" aria-selected="false">All</button>
     </div>
+    <div class="search"><input id="q" type="search" placeholder="Search all jobs: company, title, city…" autocomplete="off" spellcheck="false" aria-label="Search jobs"></div>
   </header>
   <main id="list"></main>
 </div>
@@ -447,17 +451,23 @@ function render() {
     t.textContent = ({todo:'Indeed', li:'LinkedIn', applied:'Applied', all:'All'})[f] + ' (' + counts[f] + ')';
   });
   updateHeader();
-  const shown = jobs.filter(j => inTab(j, filter));
+  // Search looks through every job (all tabs, applied and skipped too), ignoring the selected tab.
+  const ql = ($('#q').value || '').trim().toLowerCase();
+  const words = ql.split(/\s+/).filter(Boolean);
+  const hay = j => [j.title, j.company, j.location, j.summary, j.flag, j.pay].join(' ').toLowerCase();
+  const match = j => words.every(w => hay(j).includes(w));
+  const shown = ql ? jobs.filter(match) : jobs.filter(j => inTab(j, filter));
   const byDay = new Map();
   for (const j of shown) { if (!byDay.has(j.runDate)) byDay.set(j.runDate, []); byDay.get(j.runDate).push(j); }
-  let html = '';
-  if (!shown.length) html = '<div class="empty">' + (filter === 'applied' ? 'Nothing marked as applied yet.' : filter === 'todo' ? 'All caught up. New matches arrive after the daily run.' : filter === 'li' ? 'No LinkedIn jobs yet. They come from the job digest emails in Gmail, checked on each daily run.' : 'No matches yet.') + '</div>';
+  let html = ql ? '<div class="qinfo">' + shown.length + ' job' + (shown.length === 1 ? '' : 's') + ' matching "' + esc(ql) + '" across all tabs</div>' : '';
+  if (ql && !shown.length) html += '<div class="empty">No jobs match "' + esc(ql) + '".</div>';
+  else if (!shown.length) html = '<div class="empty">' + (filter === 'applied' ? 'Nothing marked as applied yet.' : filter === 'todo' ? 'All caught up. New matches arrive after the daily run.' : filter === 'li' ? 'No LinkedIn jobs yet. They come from the job digest emails in Gmail, checked on each daily run.' : 'No matches yet.') + '</div>';
   for (const [day, list] of [...byDay].sort((x, y) => y[0].localeCompare(x[0]))) {
     html += '<div class="day">' + esc(fmtDate(day)) + '</div>';
     for (const j of list.sort((x, y) => y.score - x.score)) html += card(j, isOn(a, j.id) ? (a[j.id].d || '') : null, isSk(j));
   }
   // Jobs you skipped, under their own source's tab, newest first, each with Undo.
-  if (filter !== 'applied') {
+  if (filter !== 'applied' && !ql) {
     const mine = jobs.filter(j => isSk(j) && !isOn(a, j.id) && (filter === 'all' || (filter === 'li') === isLi(j)))
       .sort((x, y) => (a['skip:' + y.id].at || 0) - (a['skip:' + x.id].at || 0));
     if (mine.length) html += '<details class="skipped mine" open><summary>Skipped by you (' + mine.length + ')</summary><ul>' +
@@ -468,8 +478,9 @@ function render() {
           ' <button class="btn mini" data-skip="' + esc(j.id) + '" data-on="0">Undo</button></li>'; }).join('') + '</ul></details>';
   }
   // Skipped jobs go under their own source's tab (LinkedIn-only -> LinkedIn, everything else -> Indeed).
-  if (filter !== 'applied') for (const run of data.runs || []) {
-    const sk = (run.skipped || []).filter(s => filter === 'all' || (filter === 'li') === (s.source === 'linkedin'));
+  if (filter !== 'applied' || ql) for (const run of data.runs || []) {
+    const sk = (run.skipped || []).filter(s => ql ? words.every(w => [s.title, s.company, s.reason].join(' ').toLowerCase().includes(w))
+                                                  : filter === 'all' || (filter === 'li') === (s.source === 'linkedin'));
     if (!sk.length) continue;
     html += '<details class="skipped"><summary>Skipped on ' + esc(fmtDate(run.date)) + ' (' + sk.length + ')</summary><ul>' +
       sk.map(s => { const u = safeUrl(s.url);
@@ -640,7 +651,9 @@ $('#lockBtn').addEventListener('click', () => {
   $('#list').innerHTML = ''; $('#app').classList.add('hidden'); $('#lock').classList.remove('hidden');
 });
 $('#refresh').addEventListener('click', async () => { const b = $('#refresh'); b.textContent = '…'; try { await loadData(); render(); if (token) await sync(); } catch { alert('Could not refresh. Showing the last saved results.'); } b.textContent = 'Refresh'; });
-document.querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { filter = t.dataset.f; render(); window.scrollTo(0, 0); } });
+document.querySelector('.tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) { filter = t.dataset.f; $('#q').value = ''; render(); window.scrollTo(0, 0); } });
+let qTimer = null;
+$('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { render(); window.scrollTo(0, 0); }, 150); });
 $('#list').addEventListener('change', e => { const c = e.target.closest('input[data-app]'); if (c) { setApplied(c.dataset.app, c.checked); render(); } });
 $('#list').addEventListener('click', e => {
   const b = e.target.closest('button[data-res]'); if (b) return openResume(b);
