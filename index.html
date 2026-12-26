@@ -333,7 +333,7 @@ function getApplied() {
 const isOn = (a, id) => a[id] && a[id].on;
 function setApplied(id, on) {
   const a = getApplied();
-  a[id] = {on, at: Date.now(), d: new Date().toISOString().slice(0, 10)};
+  a[id] = {on, at: Date.now(), d: new Date().toLocaleDateString('en-CA')};   // local YYYY-MM-DD (toISOString is UTC: shows tomorrow in the evening)
   localStorage.setItem(APPLIED_STORE, JSON.stringify(a));
   clearTimeout(syncTimer); syncTimer = setTimeout(sync, 800);
 }
