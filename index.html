@@ -475,6 +475,7 @@ function render() {
   html += '<p class="note">' + (token ? '"Applied" marks sync across your devices.' : '"Applied" marks are saved on this device only. Turn on sync in ⚙ to share them.') + '</p>';
   $('#list').innerHTML = html;
 }
+const hasPv = j => !!(j.preview && j.preview.length);   // feed jobs can arrive with an empty preview and no resume yet
 function card(j, appliedOn, skipped) {
   const url = safeUrl(j.url);
   const list = arr => (arr && arr.length) ? '<ul>' + arr.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
@@ -484,7 +485,7 @@ function card(j, appliedOn, skipped) {
     '<div class="top"><div class="score' + (j.score < 75 ? ' mid' : '') + '">' + esc(j.score) + '%</div>' +
     '<div class="ttl"><h2>' + esc(j.title) + '</h2><div class="meta">' + esc(j.company) + ' · ' + esc(j.location) + '</div></div></div>' +
     '<div class="chips">' +
-      (j.kind === 'tailor' ? '<span class="chip t">Tailored resume</span>' : '<span class="chip r">Resume ready</span>') +
+      (!j.resumeFile ? '<span class="chip">Resume coming in the next daily run</span>' : j.kind === 'tailor' ? '<span class="chip t">Tailored resume</span>' : '<span class="chip r">Resume ready</span>') +
       (j.source === 'linkedin' ? '<span class="chip li">LinkedIn</span>' : j.source === 'linkedin+indeed' ? '<span class="chip li">LinkedIn + Indeed</span>' : '') +
       (j.pay ? '<span class="chip">' + esc(j.pay) + '</span>' : '') +
       (j.posted ? '<span class="chip">Posted ' + esc(fmtDate(j.posted)) + '</span>' : '') +
@@ -495,7 +496,7 @@ function card(j, appliedOn, skipped) {
       (url ? '<a class="btn primary" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + (j.source === 'linkedin' ? 'Open on LinkedIn' : 'Apply on Indeed') + '</a>' : '') +
       (safeUrl(j.url2) ? '<a class="btn" href="' + esc(safeUrl(j.url2)) + '" target="_blank" rel="noopener noreferrer">Careers page</a>' : '') +
       ((j.description || (j.duties && j.duties.length)) ? '<button class="btn" data-view="desc" data-id="' + esc(j.id) + '">Description</button>' : '') +
-      (j.preview ? '<button class="btn" data-view="res" data-id="' + esc(j.id) + '">' + (j.kind === 'tailor' ? 'See tailoring' : 'Preview resume') + '</button>' : '') +
+      (hasPv(j) ? '<button class="btn" data-view="res" data-id="' + esc(j.id) + '">' + (j.kind === 'tailor' ? 'See tailoring' : 'Preview resume') + '</button>' : '') +
       (j.resumeFile ? '<button class="btn" data-res="' + esc(j.resumeFile) + '" data-name="' + esc(j.resumeName) + '">PDF</button>' : '') +
       (isApplied ? '' : '<button class="btn skip" data-skip="' + esc(j.id) + '" data-on="' + (skipped ? '0' : '1') + '">' + (skipped ? 'Undo skip' : 'Skip') + '</button>') +
       '<label class="applied"><input type="checkbox" data-app="' + esc(j.id) + '"' + (isApplied ? ' checked' : '') + '> ' + (isApplied && appliedOn ? 'Applied ' + esc(fmtDate(appliedOn)) : 'Applied') + '</label>' +
@@ -521,10 +522,10 @@ function openViewer(id, view) {
 function showView(view) {
   const j = vJob, hasDesc = !!(j.description || (j.duties && j.duties.length));
   if (view === 'desc' && !hasDesc) view = 'res';
-  if (view === 'res' && !j.preview) view = 'desc';
+  if (view === 'res' && !hasPv(j)) view = 'desc';
   document.querySelectorAll('.vtabs .tab').forEach(t => {
     t.setAttribute('aria-selected', String(t.dataset.v === view));
-    t.hidden = t.dataset.v === 'desc' ? !hasDesc : !j.preview;
+    t.hidden = t.dataset.v === 'desc' ? !hasDesc : !hasPv(j);
   });
   $('#vBody').innerHTML = view === 'desc' ? descHtml(j) : resumeHtml(j);
   $('#vBody').scrollTop = 0;
