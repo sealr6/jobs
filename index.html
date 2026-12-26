@@ -66,6 +66,8 @@ summary{cursor:pointer;color:var(--mute);font-size:14px}
 .skipped{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:14px}
 .skipped li{margin:4px 0;color:var(--mute)}
 .skipped.mine{border-style:solid}
+.dlbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.dlbar .note{margin:0;text-align:left}
 .btn.skip{color:var(--mute)}
 .btn.mini{padding:2px 10px;font-size:13px;margin-left:4px;vertical-align:middle}
 .empty{text-align:center;color:var(--mute);padding:40px 16px}
@@ -541,7 +543,9 @@ function descHtml(j) {
 function resumeHtml(j) {
   const p = j.preview || [];
   const c = p.filter(x => x.s === 'chg').length, d = p.filter(x => x.s === 'del').length;
-  let h = '<div class="legend">' + (j.resumeName ? '<span class="chip">' + esc(j.resumeName.replace(/\.pdf$/i, '')) + '</span>' : '') +
+  let h = j.resumeFile ? '<div class="dlbar"><button class="btn primary" data-res="' + esc(j.resumeFile) + '" data-name="' + esc(j.resumeName || 'resume.pdf') + '" data-dl="1">⬇ Download PDF</button>' +
+    '<span class="note">Saves ' + esc(j.resumeName || 'the resume') + ' to your Downloads, ready to upload on any job portal.</span></div>' : '';
+  h += '<div class="legend">' + (j.resumeName ? '<span class="chip">' + esc(j.resumeName.replace(/\.pdf$/i, '')) + '</span>' : '') +
     (c || d ? '<span class="chip" style="background:#fff3b0;color:#3a2f00">' + c + ' tailored</span><span class="chip">' + d + ' removed</span>'
             : '<span class="chip r">Used as-is, no changes</span>') + '</div>';
   if (c || d) h += '<p class="note" style="text-align:left;margin:0 0 10px">Highlighted = reworded for this job (the original is shown crossed out under it). Struck through = removed.</p>';
@@ -557,16 +561,19 @@ function resumeHtml(j) {
 }
 $('#vClose').addEventListener('click', () => $('#viewer').close());
 document.querySelector('.vtabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (t && vJob) showView(t.dataset.v); });
+$('#vBody').addEventListener('click', e => { const b = e.target.closest('button[data-res]'); if (b) openResume(b); });
 
 async function openResume(btn) {
-  const old = btn.textContent; btn.textContent = 'Opening…'; btn.disabled = true;
+  const dl = btn.dataset.dl === '1';   // Download button: save the file instead of opening it in a new tab
+  const old = btn.textContent; btn.textContent = dl ? 'Downloading…' : 'Opening…'; btn.disabled = true;
   try {
     const r = await fetch(btn.dataset.res);
     if (!r.ok) throw new Error('fetch');
     const blob = new Blob([await decrypt(await r.arrayBuffer())], {type: 'application/pdf'});
     const u = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = u; a.download = btn.dataset.name || 'resume.pdf'; a.target = '_blank'; a.rel = 'noopener';
+    a.href = u; a.download = btn.dataset.name || 'resume.pdf'; a.rel = 'noopener';
+    if (!dl) a.target = '_blank';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 60000);
   } catch (e) { alert('Could not open the resume. Check your connection and try again.'); }
