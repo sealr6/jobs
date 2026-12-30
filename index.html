@@ -429,41 +429,6 @@ function allJobs() {
   for (const run of data.runs || []) for (const j of run.jobs || []) if (!seen.has(j.id)) seen.set(j.id, {...j, runDate: run.date});
   return [...seen.values()];
 }
-// Daily-run feeds store the resume-vs-JD match as `score` (0-100). Invalid values are treated as unscored.
-function jobScore(j) {
-  if (!j || j.score == null || j.score === '') return null;
-  const n = Number(j.score);
-  return Number.isFinite(n) ? n : null;
-}
-function jobDateKey(j) {
-  return String((j && (j.runDate || j.posted)) || '');
-}
-function scoreLabel(j) {
-  const n = jobScore(j);
-  return n == null ? '—' : n + '%';
-}
-function compareJobsByMatch(a, b) {
-  const sa = jobScore(a), sb = jobScore(b);
-  const aHas = sa != null, bHas = sb != null;
-  // When any scores exist, higher match % wins and unscored jobs sink to the bottom.
-  if (aHas && bHas && sa !== sb) return sb - sa;
-  if (aHas !== bHas) return aHas ? -1 : 1;
-  // Ties, or a list with no scores at all: most recent date first.
-  const byDate = jobDateKey(b).localeCompare(jobDateKey(a));
-  if (byDate) return byDate;
-  return String(a && a.id || '').localeCompare(String(b && b.id || ''));
-}
-function sortJobsByMatch(jobs) {
-  const list = [...(jobs || [])];
-  // No resume-vs-JD scores yet: keep a stable newest-first date order.
-  if (!list.some(j => jobScore(j) != null)) {
-    return list.sort((a, b) => {
-      const byDate = jobDateKey(b).localeCompare(jobDateKey(a));
-      return byDate || String(a && a.id || '').localeCompare(String(b && b.id || ''));
-    });
-  }
-  return list.sort(compareJobsByMatch);
-}
 function updateHeader() {
   if (!data) return;
   const when = data.updated ? 'Updated ' + new Date(data.updated).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : '';
@@ -491,11 +456,16 @@ function render() {
   const words = ql.split(/\s+/).filter(Boolean);
   const hay = j => [j.title, j.company, j.location, j.summary, j.flag, j.pay].join(' ').toLowerCase();
   const match = j => words.every(w => hay(j).includes(w));
-  const shown = sortJobsByMatch(ql ? jobs.filter(match) : jobs.filter(j => inTab(j, filter)));
+  const shown = ql ? jobs.filter(match) : jobs.filter(j => inTab(j, filter));
+  const byDay = new Map();
+  for (const j of shown) { if (!byDay.has(j.runDate)) byDay.set(j.runDate, []); byDay.get(j.runDate).push(j); }
   let html = ql ? '<div class="qinfo">' + shown.length + ' job' + (shown.length === 1 ? '' : 's') + ' matching "' + esc(ql) + '" across all tabs</div>' : '';
   if (ql && !shown.length) html += '<div class="empty">No jobs match "' + esc(ql) + '".</div>';
   else if (!shown.length) html = '<div class="empty">' + (filter === 'applied' ? 'Nothing marked as applied yet.' : filter === 'todo' ? 'All caught up. New matches arrive after the daily run.' : filter === 'li' ? 'No LinkedIn jobs yet. They come from the job digest emails in Gmail, checked on each daily run.' : 'No matches yet.') + '</div>';
-  for (const j of shown) html += card(j, isOn(a, j.id) ? (a[j.id].d || '') : null, isSk(j));
+  for (const [day, list] of [...byDay].sort((x, y) => y[0].localeCompare(x[0]))) {
+    html += '<div class="day">' + esc(fmtDate(day)) + '</div>';
+    for (const j of list.sort((x, y) => y.score - x.score)) html += card(j, isOn(a, j.id) ? (a[j.id].d || '') : null, isSk(j));
+  }
   // Jobs you skipped, under their own source's tab, newest first, each with Undo.
   if (filter !== 'applied' && !ql) {
     const mine = jobs.filter(j => isSk(j) && !isOn(a, j.id) && (filter === 'all' || (filter === 'li') === isLi(j)))
@@ -503,7 +473,7 @@ function render() {
     if (mine.length) html += '<details class="skipped mine" open><summary>Skipped by you (' + mine.length + ')</summary><ul>' +
       mine.map(j => { const u = safeUrl(j.url);
         return '<li><b>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(j.title) + '</a>' : esc(j.title)) + '</b>, ' + esc(j.company) +
-          (jobScore(j) != null ? ' (' + esc(jobScore(j)) + '%)' : '') +
+          (j.score != null && j.score !== '' ? ' (' + esc(j.score) + '%)' : '') +
           (a['skip:' + j.id].d ? ' · ' + esc(fmtDate(a['skip:' + j.id].d)) : '') +
           ' <button class="btn mini" data-skip="' + esc(j.id) + '" data-on="0">Undo</button></li>'; }).join('') + '</ul></details>';
   }
@@ -515,7 +485,7 @@ function render() {
     html += '<details class="skipped"><summary>Skipped on ' + esc(fmtDate(run.date)) + ' (' + sk.length + ')</summary><ul>' +
       sk.map(s => { const u = safeUrl(s.url);
         return '<li><b>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title) + '</a>' : esc(s.title)) + '</b>, ' + esc(s.company) +
-          (jobScore(s) != null ? ' (' + esc(jobScore(s)) + '%)' : '') + ': ' + esc(s.reason) +
+          (s.score != null && s.score !== '' ? ' (' + esc(s.score) + '%)' : '') + ': ' + esc(s.reason) +
           (filter === 'all' && s.source === 'linkedin' ? ' <span class="chip li">LinkedIn</span>' : '') + '</li>'; }).join('') + '</ul></details>';
   }
   html += '<p class="note">' + (token ? '"Applied" marks sync across your devices.' : '"Applied" marks are saved on this device only. Turn on sync in ⚙ to share them.') + '</p>';
@@ -527,10 +497,9 @@ function card(j, appliedOn, skipped) {
   const list = arr => (arr && arr.length) ? '<ul>' + arr.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
   const sec = (label, body) => body ? '<div class="sec"><b>' + label + '</b>' + body + '</div>' : '';
   const isApplied = appliedOn !== null;
-  const sc = jobScore(j);
   return '<article class="job' + (isApplied || skipped ? ' done' : '') + '">' +
-    '<div class="top"><div class="score' + (sc == null || sc < 75 ? ' mid' : '') + '">' + esc(scoreLabel(j)) + '</div>' +
-    '<div class="ttl"><h2>' + esc(j.title) + '</h2><div class="meta">' + esc(j.company) + ' · ' + esc(j.location) + (j.runDate ? ' · ' + esc(fmtDate(j.runDate)) : '') + '</div></div></div>' +
+    '<div class="top"><div class="score' + (j.score < 75 ? ' mid' : '') + '">' + esc(j.score) + '%</div>' +
+    '<div class="ttl"><h2>' + esc(j.title) + '</h2><div class="meta">' + esc(j.company) + ' · ' + esc(j.location) + '</div></div></div>' +
     '<div class="chips">' +
       (!j.resumeFile ? '<span class="chip">Resume coming in the next daily run</span>' : j.kind === 'tailor' ? '<span class="chip t">Tailored resume</span>' : '<span class="chip r">Resume ready</span>') +
       (j.source === 'linkedin' ? '<span class="chip li">LinkedIn</span>' : j.source === 'linkedin+indeed' ? '<span class="chip li">LinkedIn + Indeed</span>' : '') +
@@ -562,7 +531,7 @@ function openViewer(id, view) {
   vJob = allJobs().find(j => j.id === id);
   if (!vJob) return;
   $('#vTitle').textContent = vJob.title || '';
-  $('#vSub').textContent = [vJob.company, jobScore(vJob) != null ? jobScore(vJob) + '% match' : '', vJob.runDate ? fmtDate(vJob.runDate) : ''].filter(Boolean).join(' · ');
+  $('#vSub').textContent = [vJob.company, vJob.score != null ? vJob.score + '% match' : ''].filter(Boolean).join(' · ');
   showView(view);
   $('#viewer').showModal();
 }
